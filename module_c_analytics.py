@@ -1,4 +1,4 @@
-        """Read-only sales and inventory analytics for the shared in-memory store.
+"""Read-only sales and inventory analytics for the shared in-memory store.
 
 The module expects ``store`` to contain product and supplier dictionaries and
 purchase and sales lists, as defined in the team's shared data contract.
