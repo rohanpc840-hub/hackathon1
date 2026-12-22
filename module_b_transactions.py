@@ -3,13 +3,7 @@ GreenBasket - Subpart B: Purchase, Sales & Billing Management
 File: module_b_transactions.py
 
 Uses ONLY Python's built-in `datetime` and `functools` modules.
-Synced with Teammate C's analytics contract:
-- Expiry rule: expired strictly when expiry_date < today (blank/None = non-perishable).
-- Partial returns: adjust active `bill["items"]` (always qty > 0) and recalculate
-  `subtotal`, `discount`, `tax`, and `final_amount`, while logging returned units
-  in `bill["returned_items"]` and `bill["refund_amount"]`.
-- Full returns / cancellations: set status = "Cancelled" and final_amount = 0.0 so
-  Part C automatically excludes reversed sales from revenue and bill averages.
+Synced with Teammate C's analytics contract and Teammate D's storage layer.
 """
 
 from datetime import date, datetime
@@ -441,7 +435,6 @@ def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition
             f"Only {active_qty} unit(s) remain returnable."
         )
 
-    # Log the returned units separately and update/remove the active line item
     prod_key = matched_item["product_id"]
     bill.setdefault("returned_items", []).append({
         "product_id": prod_key,
@@ -455,7 +448,6 @@ def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition
     else:
         matched_item["qty"] = active_qty - qty
 
-    # Recalculate bill totals for remaining active items
     old_final = float(bill["final_amount"])
     if "discount_rate" in bill:
         discount_rate = float(bill["discount_rate"])
@@ -473,12 +465,8 @@ def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition
     bill["tax"] = new_tax
     bill["final_amount"] = new_final
     bill["refund_amount"] = round(float(bill.get("refund_amount", 0.0)) + refund_now, 2)
-
-    # If every item on the bill has been returned, mark Cancelled so Part C
-    # excludes a Rs. 0.00 reversed sale from valid bill counts and averages.
     bill["status"] = "Returned" if bill["items"] else "Cancelled"
 
-    # Update inventory only if Resaleable and not expired
     restocked_qty = 0
     note = "Restocked to inventory."
     product = store["products"].get(prod_key)
@@ -890,102 +878,3 @@ def menu_transactions(store, on_change=None):
 
 
 run_module_b = menu_transactions
-
-
-# ---------------------------------------------------------------------------
-# Standalone Test Mode
-# ---------------------------------------------------------------------------
-
-if __name__ == "__main__":
-    sample_store = {
-        "suppliers": {
-            "S001": {
-                "supplier_id": "S001",
-                "name": "FreshFarm Distributors",
-                "contact": "9800011122",
-                "address": "Yeshwanthpur Market, Bengaluru",
-                "supplied_categories": "Grains, Dairy",
-            },
-            "S002": {
-                "supplier_id": "S002",
-                "name": "Sunrise Bakery Supply",
-                "contact": "9800033344",
-                "address": "Indiranagar, Bengaluru",
-                "supplied_categories": "Bakery",
-            },
-        },
-        "products": {
-            "P001": {
-                "product_id": "P001",
-                "name": "Basmati Rice",
-                "category": "Grains",
-                "unit": "kg",
-                "selling_price": 120.0,
-                "available_qty": 20,
-                "reorder_level": 5,
-                "expiry_date": "",
-                "supplier_id": "S001",
-            },
-            "P002": {
-                "product_id": "P002",
-                "name": "Fresh Milk 1L",
-                "category": "Dairy",
-                "unit": "pack",
-                "selling_price": 60.0,
-                "available_qty": 10,
-                "reorder_level": 4,
-                "expiry_date": "2027-01-15",
-                "supplier_id": "S001",
-            },
-            "P003": {
-                "product_id": "P003",
-                "name": "Greek Yogurt",
-                "category": "Dairy",
-                "unit": "cup",
-                "selling_price": 80.0,
-                "available_qty": 8,
-                "reorder_level": 3,
-                "expiry_date": "2026-11-01",
-                "supplier_id": "S001",
-            },
-            "P004": {
-                "product_id": "P004",
-                "name": "Brown Bread",
-                "category": "Bakery",
-                "unit": "loaf",
-                "selling_price": 45.0,
-                "available_qty": 3,
-                "reorder_level": 5,
-                "expiry_date": "2026-12-30",
-                "supplier_id": "S002",
-            },
-        },
-        "customers": {
-            "C001": {
-                "customer_id": "C001",
-                "name": "Aarav Rao",
-                "contact": "9876543210",
-                "membership_type": "Gold",
-            },
-            "C002": {
-                "customer_id": "C002",
-                "name": "Meera Nair",
-                "contact": "9123456780",
-                "membership_type": "Regular",
-            },
-        },
-        "purchases": [
-            {
-                "purchase_id": "PUR001",
-                "supplier_id": "S001",
-                "product_id": "P001",
-                "qty_purchased": 20,
-                "unit_cost": 90.0,
-                "purchase_date": "2026-12-10",
-            }
-        ],
-        "sales": [],
-    }
-
-    print("Running Module B standalone with sample data...")
-    menu_transactions(sample_store)
