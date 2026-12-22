@@ -558,7 +558,6 @@ def menu_customers(store):
             updates = {
                 "name": input("New name: "),
                 "contact": input("New contact: "),
-                "address": input("New address: "),
                 "membership_type": input("New membership type: ")
             }
 
