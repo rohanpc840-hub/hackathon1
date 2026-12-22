@@ -328,3 +328,310 @@ def get_near_expiry_products(store, days=7):
             near_expiry.append(product)
 
     return near_expiry
+
+
+# ============================================================
+# PRODUCT MENU
+# ============================================================
+
+def menu_products(store):
+
+    while True:
+
+        print("\n--- PRODUCT MANAGEMENT ---")
+        print("1. Add Product")
+        print("2. Display Products")
+        print("3. Search Products")
+        print("4. Update Product")
+        print("5. Delete Product")
+        print("6. Back")
+
+        choice = input("Enter choice: ")
+
+        if choice == "1":
+
+            product = {
+                "product_id": input("Product ID: "),
+                "name": input("Name: "),
+                "category": input("Category: "),
+                "unit": input("Unit: "),
+                "selling_price": input("Selling Price: "),
+                "available_qty": input("Available Quantity: "),
+                "reorder_level": input("Reorder Level: "),
+                "expiry_date": input("Expiry Date (YYYY-MM-DD or blank): "),
+                "supplier_id": input("Supplier ID (blank if none): ")
+            }
+
+            if add_product(store, product):
+                print("Product added successfully.")
+            else:
+                print("Invalid product details.")
+
+        elif choice == "2":
+
+            for product in display_products(store):
+                print(product)
+
+        elif choice == "3":
+
+            query = input("Search query: ")
+            field = input("Field (product_id/name/category/supplier_id/all): ")
+
+            results = search_products(store, query, field)
+
+            for product in results:
+                print(product)
+
+            if not results:
+                print("No matching products found.")
+
+        elif choice == "4":
+
+            product_id = input("Product ID to update: ")
+
+            updates = {
+                "name": input("New name: "),
+                "category": input("New category: "),
+                "selling_price": input("New selling price: "),
+                "available_qty": input("New quantity: "),
+                "reorder_level": input("New reorder level: "),
+                "expiry_date": input("New expiry date (YYYY-MM-DD or blank): "),
+                "supplier_id": input("New supplier ID: ")
+            }
+
+            if update_product(store, product_id, updates):
+                print("Product updated.")
+            else:
+                print("Update failed.")
+
+        elif choice == "5":
+
+            product_id = input("Product ID to delete: ")
+
+            if delete_product(store, product_id):
+                print("Product deleted.")
+            else:
+                print("Deletion failed.")
+
+        elif choice == "6":
+            break
+
+        else:
+            print("Invalid choice.")
+
+
+# ============================================================
+# SUPPLIER MENU
+# ============================================================
+
+def menu_suppliers(store):
+
+    while True:
+
+        print("\n--- SUPPLIER MANAGEMENT ---")
+        print("1. Add Supplier")
+        print("2. Display Suppliers")
+        print("3. Search Suppliers")
+        print("4. Update Supplier")
+        print("5. Delete Supplier")
+        print("6. Back")
+
+        choice = input("Enter choice: ")
+
+        if choice == "1":
+
+            supplier = {
+                "supplier_id": input("Supplier ID: "),
+                "name": input("Name: "),
+                "contact": input("Contact: "),
+                "address": input("Address: "),
+                "supplied_categories": input("Supplied Categories: ")
+            }
+
+            if add_supplier(store, supplier):
+                print("Supplier added.")
+            else:
+                print("Invalid supplier details.")
+
+        elif choice == "2":
+
+            for supplier in display_suppliers(store):
+                print(supplier)
+
+        elif choice == "3":
+
+            query = input("Search by ID or name: ")
+
+            results = search_suppliers(store, query)
+
+            for supplier in results:
+                print(supplier)
+
+            if not results:
+                print("No suppliers found.")
+
+        elif choice == "4":
+
+            supplier_id = input("Supplier ID to update: ")
+
+            updates = {
+                "name": input("New name: "),
+                "contact": input("New contact: "),
+                "address": input("New address: "),
+                "supplied_categories": input("New supplied categories: ")
+            }
+
+            if update_supplier(store, supplier_id, updates):
+                print("Supplier updated.")
+            else:
+                print("Update failed.")
+
+        elif choice == "5":
+
+            supplier_id = input("Supplier ID to delete: ")
+
+            if delete_supplier(store, supplier_id):
+                print("Supplier deleted.")
+            else:
+                print("Deletion failed.")
+
+        elif choice == "6":
+            break
+
+        else:
+            print("Invalid choice.")
+
+
+# ============================================================
+# CUSTOMER MENU
+# ============================================================
+
+def menu_customers(store):
+
+    while True:
+
+        print("\n--- CUSTOMER MANAGEMENT ---")
+        print("1. Add Customer")
+        print("2. Display Customers")
+        print("3. Search Customers")
+        print("4. Update Customer")
+        print("5. Delete Customer")
+        print("6. Back")
+
+        choice = input("Enter choice: ")
+
+        if choice == "1":
+
+            customer = {
+                "customer_id": input("Customer ID: "),
+                "name": input("Name: "),
+                "contact": input("Contact: "),
+                "membership_type": input("Membership Type: ")
+            }
+
+            if add_customer(store, customer):
+                print("Customer added.")
+            else:
+                print("Invalid customer details.")
+
+        elif choice == "2":
+
+            for customer in display_customers(store):
+                print(customer)
+
+        elif choice == "3":
+
+            query = input("Search by ID or name: ")
+
+            results = search_customers(store, query)
+
+            for customer in results:
+                print(customer)
+
+            if not results:
+                print("No customers found.")
+
+        elif choice == "4":
+
+            customer_id = input("Customer ID to update: ")
+
+            updates = {
+                "name": input("New name: "),
+                "contact": input("New contact: "),
+                "address": input("New address: "),
+                "membership_type": input("New membership type: ")
+            }
+
+            if update_customer(store, customer_id, updates):
+                print("Customer updated.")
+            else:
+                print("Update failed.")
+
+        elif choice == "5":
+
+            customer_id = input("Customer ID to delete: ")
+
+            if delete_customer(store, customer_id):
+                print("Customer deleted.")
+            else:
+                print("Deletion failed.")
+
+        elif choice == "6":
+            break
+
+        else:
+            print("Invalid choice.")
+
+
+# ============================================================
+# MASTER DATA MAIN MENU
+# ============================================================
+
+def menu_master_data(store):
+
+    while True:
+
+        print("\n========== MASTER DATA MANAGEMENT ==========")
+        print("1. Product Management")
+        print("2. Supplier Management")
+        print("3. Customer Management")
+        print("4. Low Stock Products")
+        print("5. Near Expiry Products")
+        print("6. Back to Main Menu")
+
+        choice = input("Enter choice: ")
+
+        if choice == "1":
+            menu_products(store)
+
+        elif choice == "2":
+            menu_suppliers(store)
+
+        elif choice == "3":
+            menu_customers(store)
+
+        elif choice == "4":
+
+            products = get_low_stock_products(store)
+
+            for product in products:
+                print(product)
+
+            if not products:
+                print("No low-stock products found.")
+
+        elif choice == "5":
+
+            products = get_near_expiry_products(store)
+
+            for product in products:
+                print(product)
+
+            if not products:
+                print("No near-expiry or expired products found.")
+
+        elif choice == "6":
+            break
+
+        else:
+            print("Invalid choice.")
