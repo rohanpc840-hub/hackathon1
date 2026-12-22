@@ -1,1 +1,2 @@
 product_id,name,category,unit,selling_price,available_qty,reorder_level,expiry_date,supplier_id
+P001,RISHAB,Dairy,pack,1.0,72,5,2026-12-22,S001
