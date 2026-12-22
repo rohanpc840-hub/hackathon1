@@ -1,0 +1,314 @@
+import streamlit as st
+from datetime import date
+
+# Import all project modules directly
+import module_a_master as mod_a
+import module_b_transactions as mod_b
+import module_c_analytics as mod_c
+import module_d_reports as mod_d
+from module_d_storage import DEFAULT_DATA_DIR, load_all_data, save_all_data
+import validators
+
+# ---------------------------------------------------------------------------
+# Page Config & Minimal Obsidian / Deep Blue Theme
+# ---------------------------------------------------------------------------
+st.set_page_config(
+    page_title="GreenBasket | Inventory & Sales",
+    page_icon="🛒",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+CUSTOM_CSS = """
+<style>
+    /* Primary App Background - Soft Obsidian Black */
+    .stApp {
+        background-color: #090D16;
+        color: #E2E8F0;
+    }
+
+    /* Sidebar - Deep Midnight Blue */
+    section[data-testid="stSidebar"] {
+        background-color: #0D1322;
+        border-right: 1px solid #1E293B;
+    }
+
+    /* Headings */
+    h1, h2, h3, h4 {
+        color: #F8FAFC !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.01em;
+    }
+
+    /* Metric Cards */
+    div[data-testid="stMetric"] {
+        background-color: #111827;
+        border: 1px solid #1E293B;
+        border-radius: 10px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    div[data-testid="stMetricLabel"] {
+        color: #94A3B8 !important;
+        font-size: 0.85rem !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #60A5FA !important;
+        font-size: 1.65rem !important;
+    }
+
+    /* Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+        background-color: #0D1322;
+        padding: 6px;
+        border-radius: 10px;
+        border: 1px solid #1E293B;
+    }
+    .stTabs [data-baseweb="tab"] {
+        background-color: transparent;
+        color: #94A3B8;
+        border-radius: 8px;
+        padding: 8px 16px;
+        font-weight: 500;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #1D4ED8 !important;
+        color: #FFFFFF !important;
+    }
+
+    /* Primary & Secondary Buttons */
+    .stButton > button {
+        background-color: #1E3A8A;
+        color: #F8FAFC;
+        border: 1px solid #2563EB;
+        border-radius: 8px;
+        font-weight: 500;
+        transition: all 0.15s ease-in-out;
+    }
+    .stButton > button:hover {
+        background-color: #2563EB;
+        border-color: #60A5FA;
+        color: #FFFFFF;
+    }
+
+    /* Forms & Expanders */
+    div[data-testid="stForm"], div[data-testid="stExpander"] {
+        background-color: #0F172A;
+        border: 1px solid #1E293B;
+        border-radius: 10px;
+        padding: 16px;
+    }
+
+    /* Dataframes & Tables */
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #1E293B;
+        border-radius: 8px;
+    }
+
+    /* Inputs */
+    input, textarea, select {
+        background-color: #0B1120 !important;
+        color: #E2E8F0 !important;
+        border-color: #1E293B !important;
+    }
+</style>
+"""
+st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# State Initialization & Persistence Helpers
+# ---------------------------------------------------------------------------
+if "data_dir" not in st.session_state:
+    st.session_state.data_dir = DEFAULT_DATA_DIR
+
+if "store" not in st.session_state:
+    st.session_state.store = load_all_data(st.session_state.data_dir)
+
+if "pos_cart" not in st.session_state:
+    st.session_state.pos_cart = []
+
+
+def persist_store(notify=False):
+    save_all_data(st.session_state.store, st.session_state.data_dir)
+    if notify:
+        st.toast("Saved all CSV and JSON records to disk.", icon="💾")
+
+
+store = st.session_state.store
+
+# ---------------------------------------------------------------------------
+# Sidebar: Primary Navigation & Quick Storage Controls
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.markdown("## 🛒 GreenBasket")
+    st.caption("Inventory, Billing & Analytics")
+    st.divider()
+
+    nav_section = st.radio(
+        "Workspace",
+        options=[
+            "Overview & Analytics",
+            "Point of Sale & Billing",
+            "Purchases & Returns",
+            "Master Catalog",
+            "Reports & Data",
+        ],
+        label_visibility="collapsed",
+    )
+
+    st.divider()
+    col_s1, col_s2 = st.columns(2)
+    with col_s1:
+        if st.button("💾 Save", use_container_width=True):
+            persist_store(notify=True)
+    with col_s2:
+        if st.button("🔄 Reload", use_container_width=True):
+            st.session_state.store = load_all_data(st.session_state.data_dir)
+            st.rerun()
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    alerts_preview = mod_c.stock_and_expiry_alerts(store, days=7)
+    st.caption(
+        f"Products: **{len(store['products'])}** · "
+        f"Bills: **{len(store['sales'])}**\n\n"
+        f"Low Stock: **{alerts_preview['low_stock_count']}** · "
+        f"Expiring Soon: **{alerts_preview['near_expiry_count']}**"
+    )
+
+
+# ===========================================================================
+# 1. OVERVIEW & ANALYTICS (Module C)
+# ===========================================================================
+if nav_section == "Overview & Analytics":
+    st.title("Overview & Analytics")
+    st.caption("Real-time store performance powered by Module C analytics")
+
+    fin = mod_c.financial_summary(store)
+    bills = mod_c.bill_metrics(store)
+    alerts = mod_c.stock_and_expiry_alerts(store, days=7)
+
+    # Top KPI Strip
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Sales Revenue", f"Rs. {fin['total_sales_revenue']:,.2f}")
+    k2.metric("Gross Margin", f"Rs. {fin['gross_margin']:,.2f}")
+    k3.metric("Valid Bills", f"{bills['valid_bills_processed']}")
+    k4.metric("Avg Bill Value", f"Rs. {bills['average_bill_value']:,.2f}")
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    tab_trends, tab_products, tab_categories, tab_alerts = st.tabs(
+        ["Sales Trends", "Product & Supplier Rankings", "Category Breakdown", "Stock & Expiry Alerts"]
+    )
+
+    with tab_trends:
+        col_t1, col_t2 = st.columns([1, 3])
+        with col_t1:
+            period = st.selectbox("Aggregation Period", ["daily", "weekly", "monthly"])
+            st.metric("Purchase Expenditure", f"Rs. {fin['total_purchase_expenditure']:,.2f}")
+        with col_t2:
+            trends_data = mod_c.sales_trends(store, period=period)
+            if trends_data:
+                chart_map = {row["period"]: row["revenue"] for row in trends_data}
+                st.bar_chart(chart_map, color="#3B82F6")
+                st.dataframe(trends_data, use_container_width=True, hide_index=True)
+            else:
+                st.info("No valid sales records available to plot trends.")
+
+    with tab_products:
+        top_n = st.slider("Number of Top / Least Selling Items", min_value=1, max_value=10, value=3)
+        ranked_qty = mod_c.top_and_least_selling_products(store, n=top_n)
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader("Top Selling (By Units)")
+            st.dataframe(ranked_qty["top_selling"], use_container_width=True, hide_index=True)
+        with c2:
+            st.subheader("Least Selling (By Units)")
+            st.dataframe(ranked_qty["least_selling"], use_container_width=True, hide_index=True)
+
+        c3, c4 = st.columns(2)
+        with c3:
+            st.subheader("Highest Revenue Products")
+            st.dataframe(mod_c.highest_revenue_products(store), use_container_width=True, hide_index=True)
+        with c4:
+            st.subheader("Top Suppliers by Expenditure")
+            st.dataframe(mod_c.top_suppliers_by_purchase(store), use_container_width=True, hide_index=True)
+
+    with tab_categories:
+        cat_data = mod_c.category_summary(store)
+        if cat_data:
+            rows = [{"category": k, **v} for k, v in cat_data.items()]
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+        else:
+            st.info("No category data available.")
+
+    with tab_alerts:
+        alert_days = st.number_input("Near-Expiry Window (Days)", min_value=0, max_value=90, value=7)
+        live_alerts = mod_c.stock_and_expiry_alerts(store, days=int(alert_days))
+
+        a1, a2, a3 = st.columns(3)
+        a1.metric("Low Stock Items", live_alerts["low_stock_count"])
+        a2.metric("Near Expiry Items", live_alerts["near_expiry_count"])
+        a3.metric("Expired Items", live_alerts["expired_count"])
+
+        col_a, col_b, col_c = st.columns(3)
+        with col_a:
+            st.subheader("Low Stock")
+            st.dataframe(live_alerts["low_stock_products"], use_container_width=True, hide_index=True)
+        with col_b:
+            st.subheader("Near Expiry")
+            st.dataframe(live_alerts["near_expiry_products"], use_container_width=True, hide_index=True)
+        with col_c:
+            st.subheader("Expired (Blocked)")
+            st.dataframe(live_alerts["expired_products"], use_container_width=True, hide_index=True)
+
+
+# ===========================================================================
+# 2. POINT OF SALE & BILLING (Module B)
+# ===========================================================================
+elif nav_section == "Point of Sale & Billing":
+    st.title("Point of Sale & Billing")
+    st.caption("Create multi-item bills with automatic membership discounts, GST, and stock validation")
+
+    tab_pos, tab_receipts = st.tabs(["New Sales Bill", "Receipts & Bill History"])
+
+    with tab_pos:
+        if not store["customers"] or not store["products"]:
+            st.warning("Ensure at least one customer and one product exist in Master Catalog before billing.")
+        else:
+            col_left, col_right = st.columns([1.15, 1])
+
+            with col_left:
+                st.subheader("1. Select Customer & Build Cart")
+                cust_options = {
+                    f"{cid} — {c['name']} ({c.get('membership_type', 'Regular')})": cid
+                    for cid, c in store["customers"].items()
+                }
+                selected_cust_label = st.selectbox("Customer", list(cust_options.keys()))
+                selected_cust_id = cust_options[selected_cust_label]
+
+                # Filter saleable products for quick selection
+                prod_options = {}
+                for pid, p in store["products"].items():
+                    expired = validators.is_expired(p)
+                    qty_avail = int(p.get("available_qty", 0))
+                    status_tag = "EXPIRED" if expired else (f"{qty_avail} in stock" if qty_avail > 0 else "OUT OF STOCK")
+                    prod_options[f"{pid} — {p['name']} | Rs. {p['selling_price']:.2f} ({status_tag})"] = pid
+
+                with st.form("add_cart_form", clear_on_submit=True):
+                    sel_prod_label = st.selectbox("Product", list(prod_options.keys()))
+                    add_qty = st.number_input("Quantity", min_value=1, value=1, step=1)
+                    if st.form_submit_button("Add to Cart", use_container_width=True):
+                        pid = prod_options[sel_prod_label]
+                        prod_obj = store["products"][pid]
+                        if validators.is_expired(prod_obj):
+                            st.error(f"Cannot add '{prod_obj['name']}': product is expired.")
+                        else:
+                            # Merge if already in cart
+                            existing = next((i for i in st.session_state.pos_cart if i["product_id"] == pid), None)
+                            current_in_cart = existing["qty"] if existing else 0
+                            if current_in_cart + add_qty > int(prod_obj["available_qty"]):
+                                st.error(f"Only {prod_obj['available_qty']} unit(s) available.")
+                            else:
+                                if existing:
