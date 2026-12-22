@@ -3,7 +3,13 @@ GreenBasket - Subpart B: Purchase, Sales & Billing Management
 File: module_b_transactions.py
 
 Uses ONLY Python's built-in `datetime` and `functools` modules.
-IDLE-compatible and operates strictly on the shared in-memory `store` dict.
+Synced with Teammate C's analytics contract:
+- Expiry rule: expired strictly when expiry_date < today (blank/None = non-perishable).
+- Partial returns: adjust active `bill["items"]` (always qty > 0) and recalculate
+  `subtotal`, `discount`, `tax`, and `final_amount`, while logging returned units
+  in `bill["returned_items"]` and `bill["refund_amount"]`.
+- Full returns / cancellations: set status = "Cancelled" and final_amount = 0.0 so
+  Part C automatically excludes reversed sales from revenue and bill averages.
 """
 
 from datetime import date, datetime
@@ -11,7 +17,7 @@ from functools import reduce
 
 
 # ---------------------------------------------------------------------------
-# Step 1: Configuration Constants (Shared business rules)
+# Configuration Constants
 # ---------------------------------------------------------------------------
 
 MEMBERSHIP_DISCOUNTS = {
@@ -26,7 +32,7 @@ DATE_FORMAT = "%Y-%m-%d"
 
 
 # ---------------------------------------------------------------------------
-# Step 2: Custom Exceptions & Validation Helpers
+# Custom Exceptions
 # ---------------------------------------------------------------------------
 
 class TransactionError(Exception):
@@ -52,6 +58,10 @@ class ExpiredProductError(TransactionError):
 class InvalidStateError(TransactionError):
     """Raised when an operation is disallowed for a bill's current status."""
 
+
+# ---------------------------------------------------------------------------
+# Validation & Helper Functions
+# ---------------------------------------------------------------------------
 
 def _today_str():
     return date.today().strftime(DATE_FORMAT)
@@ -93,15 +103,16 @@ def _validate_positive_float(value, field_name):
 
 def _is_expired(product, as_of=None):
     """
-    Returns True if the product has an expiry_date on or before `as_of`.
-    Blank / None / 'N/A' values are treated as non-perishable (not expired).
+    Synced with Part C:
+    - Blank / None expiry_date = non-perishable (not expired).
+    - Expired strictly when expiry_date < as_of (valid through expiry_date).
     """
-    raw_expiry = str(product.get("expiry_date") or "").strip()
-    if raw_expiry == "" or raw_expiry.upper() == "N/A":
+    raw_expiry = product.get("expiry_date", "")
+    if raw_expiry in (None, ""):
         return False
     ref_date = as_of if as_of is not None else date.today()
-    expiry_dt = _parse_date(raw_expiry, "Expiry Date")
-    return expiry_dt <= ref_date
+    expiry_dt = _parse_date(str(raw_expiry), "Expiry Date")
+    return expiry_dt < ref_date
 
 
 def _find_key(records, raw_id):
@@ -136,17 +147,32 @@ def _generate_id(prefix, existing_ids):
     return f"{prefix}{max_num + 1:03d}"
 
 
-def _merge_return_condition(existing, new_condition):
-    if not existing or existing == new_condition:
-        return new_condition
-    parts = [p.strip() for p in existing.split("/") if p.strip()]
-    if new_condition not in parts:
-        parts.append(new_condition)
-    return "/".join(parts)
+def _get_discount_rate(membership_type):
+    tier = str(membership_type or "Regular").strip().title()
+    return MEMBERSHIP_DISCOUNTS.get(tier, 0.0)
+
+
+def _calculate_bill_totals(items, discount_rate):
+    """Returns (subtotal, discount, tax, final_amount) for the given active items."""
+    if not items:
+        return 0.0, 0.0, 0.0, 0.0
+    subtotal = round(
+        reduce(
+            lambda total, item: total + (int(item["qty"]) * float(item["unit_price"])),
+            items,
+            0.0,
+        ),
+        2,
+    )
+    discount = round(subtotal * float(discount_rate), 2)
+    taxable_amount = subtotal - discount
+    tax = round(taxable_amount * TAX_RATE, 2)
+    final_amount = round(taxable_amount + tax, 2)
+    return subtotal, discount, tax, final_amount
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Purchase Recording & Stock Increment
+# B1 & B2: Purchase Recording & Stock Increment
 # ---------------------------------------------------------------------------
 
 def record_purchase(
@@ -199,30 +225,7 @@ def record_purchase(
 
 
 # ---------------------------------------------------------------------------
-# Step 4: Bill Pricing Calculation
-# ---------------------------------------------------------------------------
-
-def _calculate_bill_totals(items, membership_type):
-    """Returns (subtotal, discount, tax, final_amount)."""
-    subtotal = round(
-        reduce(
-            lambda total, item: total + (int(item["qty"]) * float(item["unit_price"])),
-            items,
-            0.0,
-        ),
-        2,
-    )
-    tier = str(membership_type or "Regular").strip().title()
-    discount_rate = MEMBERSHIP_DISCOUNTS.get(tier, 0.0)
-    discount = round(subtotal * discount_rate, 2)
-    taxable_amount = subtotal - discount
-    tax = round(taxable_amount * TAX_RATE, 2)
-    final_amount = round(taxable_amount + tax, 2)
-    return subtotal, discount, tax, final_amount
-
-
-# ---------------------------------------------------------------------------
-# Step 5: Sales Billing (Two-Pass Validation & Stock Deduction)
+# B3, B4, B5 & B6: Sales Billing (Two-Pass Validation & Stock Deduction)
 # ---------------------------------------------------------------------------
 
 def create_sale_bill(store, customer_id, cart_items, sale_date=None, bill_id=None):
@@ -248,7 +251,7 @@ def create_sale_bill(store, customer_id, cart_items, sale_date=None, bill_id=Non
     else:
         final_bill_id = _generate_id("BILL", existing_bill_ids)
 
-    # Pass 1: Merge duplicate products and validate everything before changing stock
+    # Pass 1: Merge duplicates and validate everything before modifying stock
     merged_qty = {}
     for entry in cart_items:
         if isinstance(entry, dict):
@@ -296,13 +299,13 @@ def create_sale_bill(store, customer_id, cart_items, sale_date=None, bill_id=Non
             "qty": total_req_qty,
             "unit_price": unit_price,
             "return_condition": "",
-            "returned_qty": 0,
         })
 
     # Pass 2: Calculate totals, save bill, and deduct stock
     membership_type = store["customers"][cust_key].get("membership_type", "Regular")
+    discount_rate = _get_discount_rate(membership_type)
     subtotal, discount, tax, final_amount = _calculate_bill_totals(
-        bill_items, membership_type
+        bill_items, discount_rate
     )
 
     bill = {
@@ -314,8 +317,10 @@ def create_sale_bill(store, customer_id, cart_items, sale_date=None, bill_id=Non
         "discount": discount,
         "tax": tax,
         "final_amount": final_amount,
+        "discount_rate": discount_rate,
         "refund_amount": 0.0,
         "items": bill_items,
+        "returned_items": [],
     }
 
     for item in bill_items:
@@ -327,17 +332,17 @@ def create_sale_bill(store, customer_id, cart_items, sale_date=None, bill_id=Non
 
 
 # ---------------------------------------------------------------------------
-# Step 6: Cancellations & Item Returns
+# B7: Cancellations & Returns (Synced with Part C Analytics)
 # ---------------------------------------------------------------------------
 
 def cancel_sale_bill(store, bill_id, item_condition="Resaleable"):
     """
-    Cancels an entire bill and restores remaining unreturned stock only when
-    `item_condition == 'Resaleable'` and the product is not expired.
+    Cancels all remaining active items on a bill.
+    Restores inventory only when `item_condition == 'Resaleable'` and unexpired.
     """
     bill = _find_bill(store, bill_id)
 
-    if bill["status"] == "Cancelled":
+    if bill["status"].casefold() == "cancelled":
         raise InvalidStateError(f"Bill '{bill['bill_id']}' is already Cancelled.")
 
     condition = str(item_condition).strip().title()
@@ -346,24 +351,24 @@ def cancel_sale_bill(store, bill_id, item_condition="Resaleable"):
             f"Return condition must be one of: {', '.join(VALID_RETURN_CONDITIONS)}."
         )
 
+    bill.setdefault("returned_items", [])
     restocked = []
     not_restocked = []
 
     for item in bill["items"]:
-        sold_qty = int(item["qty"])
-        already_returned = int(item.get("returned_qty", 0))
-        remaining_qty = sold_qty - already_returned
+        remaining_qty = int(item["qty"])
         if remaining_qty <= 0:
             continue
 
-        item["returned_qty"] = sold_qty
-        item["return_condition"] = _merge_return_condition(
-            item.get("return_condition", ""), condition
-        )
-
         prod_key = item["product_id"]
-        product = store["products"].get(prod_key)
+        bill["returned_items"].append({
+            "product_id": prod_key,
+            "qty": remaining_qty,
+            "unit_price": float(item["unit_price"]),
+            "return_condition": condition,
+        })
 
+        product = store["products"].get(prod_key)
         if condition != "Resaleable":
             not_restocked.append(f"{prod_key} ({remaining_qty} - {condition})")
         elif product is None:
@@ -374,9 +379,13 @@ def cancel_sale_bill(store, bill_id, item_condition="Resaleable"):
             product["available_qty"] = int(float(product["available_qty"])) + remaining_qty
             restocked.append(f"{prod_key} (+{remaining_qty})")
 
-    prev_refund = float(bill.get("refund_amount", 0.0))
-    refund_now = round(float(bill["final_amount"]) - prev_refund, 2)
-    bill["refund_amount"] = round(float(bill["final_amount"]), 2)
+    refund_now = round(float(bill["final_amount"]), 2)
+    bill["refund_amount"] = round(float(bill.get("refund_amount", 0.0)) + refund_now, 2)
+    bill["items"] = []
+    bill["subtotal"] = 0.0
+    bill["discount"] = 0.0
+    bill["tax"] = 0.0
+    bill["final_amount"] = 0.0
     bill["status"] = "Cancelled"
 
     return {
@@ -390,12 +399,13 @@ def cancel_sale_bill(store, bill_id, item_condition="Resaleable"):
 
 def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition):
     """
-    Records a partial or full return of one product from a bill.
-    Restores stock only when return_condition is 'Resaleable' and not expired.
+    Processes a partial or full return of one product from a bill.
+    Adjusts active `bill["items"]` (always keeping qty > 0) and recalculates
+    bill totals so Part C analytics always reflect accurate net sales.
     """
     bill = _find_bill(store, bill_id)
 
-    if bill["status"] == "Cancelled":
+    if bill["status"].casefold() == "cancelled":
         raise InvalidStateError(
             f"Bill '{bill['bill_id']}' is Cancelled; cannot return individual items."
         )
@@ -411,57 +421,66 @@ def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition
     target_prod = _find_key(store["products"], product_id)
     target_upper = (target_prod or product_id).strip().upper()
 
-    matched_item = None
-    for item in bill["items"]:
+    matched_idx = None
+    for idx, item in enumerate(bill["items"]):
         if str(item["product_id"]).upper() == target_upper:
-            matched_item = item
+            matched_idx = idx
             break
 
-    if matched_item is None:
+    if matched_idx is None:
         raise RecordNotFoundError(
-            f"Product '{product_id}' was not found in bill '{bill['bill_id']}'."
+            f"Active product '{product_id}' was not found in bill '{bill['bill_id']}'."
         )
 
-    sold_qty = int(matched_item["qty"])
-    already_returned = int(matched_item.get("returned_qty", 0))
-    returnable_qty = sold_qty - already_returned
+    matched_item = bill["items"][matched_idx]
+    active_qty = int(matched_item["qty"])
 
-    if qty > returnable_qty:
+    if qty > active_qty:
         raise ValidationError(
             f"Cannot return {qty} unit(s) of {matched_item['product_id']}. "
-            f"Only {returnable_qty} unit(s) remain returnable."
+            f"Only {active_qty} unit(s) remain returnable."
         )
 
-    matched_item["returned_qty"] = already_returned + qty
-    matched_item["return_condition"] = _merge_return_condition(
-        matched_item.get("return_condition", ""), condition
-    )
+    # Log the returned units separately and update/remove the active line item
+    prod_key = matched_item["product_id"]
+    bill.setdefault("returned_items", []).append({
+        "product_id": prod_key,
+        "qty": qty,
+        "unit_price": float(matched_item["unit_price"]),
+        "return_condition": condition,
+    })
 
-    # Calculate proportional refund (includes discount and tax share)
-    subtotal = float(bill["subtotal"])
-    prev_refund = float(bill.get("refund_amount", 0.0))
-    all_returned = all(
-        int(it.get("returned_qty", 0)) >= int(it["qty"]) for it in bill["items"]
-    )
-
-    if all_returned:
-        refund_now = round(float(bill["final_amount"]) - prev_refund, 2)
+    if qty == active_qty:
+        bill["items"].pop(matched_idx)
     else:
-        item_gross = qty * float(matched_item["unit_price"])
-        ratio = (item_gross / subtotal) if subtotal > 0 else 0.0
-        net_refund = (
-            item_gross
-            - (float(bill["discount"]) * ratio)
-            + (float(bill["tax"]) * ratio)
-        )
-        refund_now = round(net_refund, 2)
+        matched_item["qty"] = active_qty - qty
 
-    bill["refund_amount"] = round(prev_refund + refund_now, 2)
-    bill["status"] = "Returned"
+    # Recalculate bill totals for remaining active items
+    old_final = float(bill["final_amount"])
+    if "discount_rate" in bill:
+        discount_rate = float(bill["discount_rate"])
+    else:
+        cust = store["customers"].get(bill["customer_id"], {})
+        discount_rate = _get_discount_rate(cust.get("membership_type", "Regular"))
 
+    new_sub, new_disc, new_tax, new_final = _calculate_bill_totals(
+        bill["items"], discount_rate
+    )
+    refund_now = round(old_final - new_final, 2)
+
+    bill["subtotal"] = new_sub
+    bill["discount"] = new_disc
+    bill["tax"] = new_tax
+    bill["final_amount"] = new_final
+    bill["refund_amount"] = round(float(bill.get("refund_amount", 0.0)) + refund_now, 2)
+
+    # If every item on the bill has been returned, mark Cancelled so Part C
+    # excludes a Rs. 0.00 reversed sale from valid bill counts and averages.
+    bill["status"] = "Returned" if bill["items"] else "Cancelled"
+
+    # Update inventory only if Resaleable and not expired
     restocked_qty = 0
     note = "Restocked to inventory."
-    prod_key = matched_item["product_id"]
     product = store["products"].get(prod_key)
 
     if condition != "Resaleable":
@@ -481,12 +500,13 @@ def return_sale_item(store, bill_id, product_id, qty_to_return, return_condition
         "return_condition": condition,
         "restocked_qty": restocked_qty,
         "refund_amount": refund_now,
+        "bill_status": bill["status"],
         "note": note,
     }
 
 
 # ---------------------------------------------------------------------------
-# Step 7: Customer Bills & Supplier Purchase Summaries
+# B8: Customer Bills (Receipts) & Supplier Purchase Summaries
 # ---------------------------------------------------------------------------
 
 def format_customer_bill(store, bill_id):
@@ -495,8 +515,9 @@ def format_customer_bill(store, bill_id):
     customer = store["customers"].get(bill["customer_id"], {})
     cust_name = customer.get("name", "Unknown Customer")
     membership = customer.get("membership_type", "Regular")
-    discount_pct = int(MEMBERSHIP_DISCOUNTS.get(str(membership).title(), 0.0) * 100)
-    tax_pct = int(TAX_RATE * 100)
+    discount_rate = bill.get("discount_rate", _get_discount_rate(membership))
+    discount_pct = int(round(float(discount_rate) * 100))
+    tax_pct = int(round(TAX_RATE * 100))
 
     lines = [
         "=" * 74,
@@ -506,36 +527,50 @@ def format_customer_bill(store, bill_id):
         f"Customer ID : {bill['customer_id']:<20} Status     : {bill['status']}",
         f"Customer    : {cust_name:<20} Membership : {membership} ({discount_pct}% off)",
         "-" * 74,
-        f"{'ID':<7} {'Product Name':<22} {'Qty':>5} {'Rate':>9} {'Amount':>10} {'Return Info':<16}",
+        f"{'ID':<7} {'Product Name':<26} {'Qty':>6} {'Rate':>10} {'Amount':>12}",
         "-" * 74,
     ]
 
-    for item in bill["items"]:
-        prod_id = item["product_id"]
-        prod_name = store["products"].get(prod_id, {}).get("name", "Unknown")[:22]
-        qty = int(item["qty"])
-        rate = float(item["unit_price"])
-        line_amt = qty * rate
-        ret_qty = int(item.get("returned_qty", 0))
-        cond = item.get("return_condition", "")
-        ret_info = f"{ret_qty} ({cond})" if ret_qty > 0 else "-"
-        lines.append(
-            f"{prod_id:<7} {prod_name:<22} {qty:>5} {rate:>9.2f} {line_amt:>10.2f} {ret_info:<16}"
-        )
+    if bill["items"]:
+        for item in bill["items"]:
+            prod_id = item["product_id"]
+            prod_name = store["products"].get(prod_id, {}).get("name", "Unknown")[:26]
+            qty = int(item["qty"])
+            rate = float(item["unit_price"])
+            line_amt = qty * rate
+            lines.append(
+                f"{prod_id:<7} {prod_name:<26} {qty:>6} {rate:>10.2f} {line_amt:>12.2f}"
+            )
+    else:
+        lines.append("  (No active items remaining on this bill)")
+
+    returned_items = bill.get("returned_items", [])
+    if returned_items:
+        lines.extend([
+            "-" * 74,
+            "Returned / Cancelled Items:",
+        ])
+        for r_item in returned_items:
+            prod_id = r_item["product_id"]
+            prod_name = store["products"].get(prod_id, {}).get("name", "Unknown")[:22]
+            qty = int(r_item["qty"])
+            rate = float(r_item["unit_price"])
+            cond = r_item.get("return_condition", "Unknown")
+            lines.append(
+                f"  - {prod_id:<7} {prod_name:<22} Qty: {qty:<4} @ {rate:>7.2f}  [{cond}]"
+            )
 
     refund_amt = float(bill.get("refund_amount", 0.0))
     lines.extend([
         "-" * 74,
-        f"{'Subtotal':>55} : Rs. {float(bill['subtotal']):>9.2f}",
+        f"{'Net Subtotal':>55} : Rs. {float(bill['subtotal']):>9.2f}",
         f"{f'Discount ({discount_pct}%)':>55} : -Rs.{float(bill['discount']):>9.2f}",
         f"{f'Tax / GST ({tax_pct}%)':>55} : Rs. {float(bill['tax']):>9.2f}",
-        f"{'Final Bill Amount':>55} : Rs. {float(bill['final_amount']):>9.2f}",
+        f"{'Net Bill Amount':>55} : Rs. {float(bill['final_amount']):>9.2f}",
     ])
 
-    if refund_amt > 0 or bill["status"] in ("Cancelled", "Returned"):
-        net_amt = round(float(bill["final_amount"]) - refund_amt, 2)
-        lines.append(f"{'Total Refunded':>55} : -Rs.{refund_amt:>9.2f}")
-        lines.append(f"{'Net Retained Amount':>55} : Rs. {net_amt:>9.2f}")
+    if refund_amt > 0:
+        lines.append(f"{'Total Refunded':>55} : Rs. {refund_amt:>9.2f}")
 
     lines.append("=" * 74)
     return "\n".join(lines)
@@ -623,7 +658,7 @@ def format_supplier_purchase_summary(store, supplier_id=None):
 
 
 # ---------------------------------------------------------------------------
-# Step 8: Interactive Menu Loop (IDLE-Friendly)
+# Interactive Console Helpers (IDLE-Friendly)
 # ---------------------------------------------------------------------------
 
 def _display_products_brief(store):
@@ -634,7 +669,7 @@ def _display_products_brief(store):
         name = str(prod.get("name", ""))[:22]
         price = float(prod.get("selling_price", 0))
         stock = int(float(prod.get("available_qty", 0)))
-        exp = str(prod.get("expiry_date") or "N/A")
+        exp = str(prod.get("expiry_date") or "-")
         try:
             expired = _is_expired(prod)
         except ValidationError:
@@ -654,7 +689,7 @@ def _display_sales_list(store):
         print("\nNo sales bills recorded yet.")
         return
     print("\n--- Sales Bills ---")
-    print(f"{'Bill ID':<10} {'Date':<12} {'Cust.ID':<9} {'Status':<11} {'Final Amt':>10} {'Refunded':>10}")
+    print(f"{'Bill ID':<10} {'Date':<12} {'Cust.ID':<9} {'Status':<11} {'Net Amt':>10} {'Refunded':>10}")
     print("-" * 68)
     for bill in store["sales"]:
         print(
@@ -800,7 +835,7 @@ def _prompt_return_item(store, on_change):
     result = return_sale_item(store, bill_id, prod_id, qty, cond)
     print(
         f"\n[OK] Returned {result['qty_returned']} x {result['product_id']} "
-        f"from {result['bill_id']}."
+        f"from {result['bill_id']} (Status: {result['bill_status']})."
     )
     print(f"  Refund Amount : Rs. {result['refund_amount']:.2f}")
     print(f"  Inventory     : {result['note']} (+{result['restocked_qty']})")
@@ -854,12 +889,11 @@ def menu_transactions(store, on_change=None):
             print("\nOperation cancelled by user.")
 
 
-# Alias matching the ground-rules naming convention in the team plan
 run_module_b = menu_transactions
 
 
 # ---------------------------------------------------------------------------
-# Standalone Test Mode (Press F5 in IDLE to test Subpart B by itself)
+# Standalone Test Mode
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
