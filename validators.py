@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 # 1. Check whether a number is positive
@@ -18,29 +18,16 @@ def is_non_negative_number(value):
         return False
 
 
-# 3. Check whether date follows YYYY-MM-DD format
+# 3. Check whether date is valid and follows YYYY-MM-DD
 def parse_date(date_string):
-
     if not isinstance(date_string, str):
         return False
 
-    parts = date_string.split("-")
-
-    if len(parts) != 3:
+    try:
+        datetime.strptime(date_string, "%Y-%m-%d")
+        return True
+    except ValueError:
         return False
-
-    year, month, day = parts
-
-    if not (len(year) == 4 and year.isdigit()):
-        return False
-
-    if not (len(month) == 2 and month.isdigit()):
-        return False
-
-    if not (len(day) == 2 and day.isdigit()):
-        return False
-
-    return True
 
 
 # 4. Check whether a product has expired
@@ -48,16 +35,29 @@ def is_expired(product):
 
     expiry_date = product.get("expiry_date", "")
 
-    if expiry_date == "":
+    if not parse_date(expiry_date):
         return False
+
+    expiry = datetime.strptime(expiry_date, "%Y-%m-%d").date()
+    today = datetime.today().date()
+
+    return expiry < today
+
+
+# 5. Check whether a product is nearing expiry
+def is_near_expiry(product, days=7):
+
+    expiry_date = product.get("expiry_date", "")
 
     if not parse_date(expiry_date):
         return False
 
-    expiry = datetime.strptime(
-        expiry_date, "%Y-%m-%d"
-    ).date()
+    if not isinstance(days, int) or days < 0:
+        return False
+
+    expiry = datetime.strptime(expiry_date, "%Y-%m-%d").date()
 
     today = datetime.today().date()
+    limit_date = today + timedelta(days=days)
 
-    return expiry < today
+    return today <= expiry <= limit_date
