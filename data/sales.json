@@ -1,0 +1,23 @@
+[
+  {
+    "bill_id": "BILL001",
+    "customer_id": "C001",
+    "sale_date": "2026-12-22",
+    "status": "Completed",
+    "subtotal": 5.0,
+    "discount": 0.25,
+    "tax": 0.24,
+    "final_amount": 4.99,
+    "discount_rate": 0.05,
+    "refund_amount": 0.0,
+    "items": [
+      {
+        "product_id": "P001",
+        "qty": 5,
+        "unit_price": 1.0,
+        "return_condition": ""
+      }
+    ],
+    "returned_items": []
+  }
+]

@@ -1,0 +1,10 @@
+[
+  {
+    "purchase_id": "PUR001",
+    "supplier_id": "S001",
+    "product_id": "P001",
+    "qty_purchased": 10,
+    "unit_cost": 50.0,
+    "purchase_date": "2026-12-22"
+  }
+]
